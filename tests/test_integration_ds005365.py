@@ -84,7 +84,7 @@ def test_demo_reproduces_checksum() -> None:
     from nipost.bids import collect_derivatives, collect_fieldmaps
     from nipost.bids.spec import load_spec
 
-    # nb.load variant that validates API compatiblity
+    # nb.load variant that validates API compatibility
     from nipost.epi import load_api
 
     tf = TemplateFlowClient()

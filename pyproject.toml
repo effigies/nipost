@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "nipost"
 description = "Minimal-derivatives resampling for the NiPreps post-processing family"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.13"
 license = "Apache-2.0"
 dynamic = ["version"]
 dependencies = [
@@ -30,9 +30,11 @@ datalad = [
     "git-annex>=10.20260717",
 ]
 test = [
-    "pytest >= 7",
+    "pytest >= 7.1",
     "pytest-cov >= 4",
+    "coverage[toml] >= 6.0",
     "nilearn >= 0.12.1",
+    "templateflow >= 25.1.0",
 ]
 types = [
     "mypy>=2.1.0",
@@ -60,8 +62,12 @@ quote-style = "single"
 [tool.ruff.lint]
 extend-select = ["I"]
 
+[tool.codespell]
+skip = "uv.lock,tests/data,*.svg,*.ipynb"
+ignore-words-list = "als,querys"
+
 [tool.mypy]
-python_version = "3.12"
+python_version = "3.13"
 files = ["src"]
 check_untyped_defs = true
 no_implicit_optional = true
@@ -105,3 +111,83 @@ omit = [
   "nipost/_version.py"
 
 ]
+
+[tool.tox]
+requires = ["tox>=4.42", "tox-uv>=1.37.10"]  # 4.42: factor conditions below
+env_list = ["dev", "dev-t", "min"]
+labels = { integration = ["dev-integration", "min-integration"], pre = ["py313-pre", "py314-pre", "py315-pre", "py315-pre-integration"] }
+
+[tool.tox.env_run_base]
+description = "Pytest with coverage"
+runner = { replace = "if", condition = "factor.pre", then = "uv-venv-runner", else = "uv-venv-lock-runner" }
+extras = ["bids"]
+dependency_groups = ["test"]
+pass_env = [
+  "PY_COLORS", "FORCE_COLOR", "NO_COLOR", "CLICOLOR", "CLICOLOR_FORCE", "OPENBLAS_CORETYPE",
+  # Ensure getuser() works on Windows
+  "LOGNAME", "USER", "LNAME", "USERNAME",
+]
+commands = [["pytest", { replace = "posargs", extend = true }, "-k", "not integration"]]
+pip_pre = { replace = "if", condition = "factor.pre", then = true, else = false }
+
+[tool.tox.env_run_base.set_env]
+UV_INDEX = { replace = "if", condition = "factor.pre", then = "https://pypi.anaconda.org/scientific-python-nightly-wheels/simple", else = "{env:UV_INDEX:}" }
+UV_INDEX_STRATEGY = { replace = "if", condition = "factor.pre", then = "unsafe-best-match", else = "{env:UV_INDEX_STRATEGY:first-index}" }  # uv rejects ""; pass the caller's values through
+
+[tool.tox.env.dev]
+base_python = ["py314"]  # 3.15: h5py (via nitransforms) has no cp315 wheels yet
+
+[tool.tox.env.dev-t]
+base_python = ["py314t"]  # 3.15t: h5py (via nitransforms) has no cp315t wheels yet
+set_env = { PYTHONGIL = "{env:PYTHONGIL:0}" }
+
+[tool.tox.env.min]
+# Install project deps with the groups, so lowest-direct floors them before nilearn pulls the latest
+deps = [{ replace = "ref", of = ["project", "dependencies"], extend = true }, { replace = "ref", of = ["project", "optional-dependencies", "bids"], extend = true }]
+runner = "uv-venv-runner"
+base_python = ["py313"]  # oldest supported minor
+uv_resolution = "lowest-direct"
+
+[tool.tox.env.dev-integration]
+base_python = ["py314"]  # 3.15: h5py (via nitransforms) has no cp315 wheels yet
+dependency_groups = ["test", "datalad"]
+commands_pre = [
+    [
+        "datalad", "get", "-J2",
+        "tests/data/ds005365/sub-CISC13877/func/sub-CISC13877_task-rest_dir-AP_run-01_bold.nii.gz",
+        "tests/data/ds005365-fmriprep/sub-CISC13877/anat/sub-CISC13877_from-T1w_to-MNI152NLin2009cAsym_mode-image_xfm.h5",
+        "tests/data/ds005365-fmriprep/sub-CISC13877/fmap/sub-CISC13877_run-01_fmapid-auto00000_desc-coeff_fieldmap.nii.gz",
+        "tests/data/ds005365-fmriprep/sub-CISC13877/fmap/sub-CISC13877_run-01_fmapid-auto00000_desc-epi_fieldmap.nii.gz",
+        "tests/data/ds005365-fmriprep/sub-CISC13877/fmap/sub-CISC13877_run-01_fmapid-auto00000_desc-preproc_fieldmap.nii.gz",
+        "tests/data/ds005365-fmriprep/sub-CISC13877/func/sub-CISC13877_task-rest_dir-AP_run-01_from-boldref_to-T1w_mode-image_desc-coreg_xfm.txt",
+        "tests/data/ds005365-fmriprep/sub-CISC13877/func/sub-CISC13877_task-rest_dir-AP_run-01_from-boldref_to-auto00000_mode-image_xfm.txt",
+        "tests/data/ds005365-fmriprep/sub-CISC13877/func/sub-CISC13877_task-rest_dir-AP_run-01_from-orig_to-boldref_mode-image_desc-hmc_xfm.txt",
+    ],
+]
+commands = [["pytest", { replace = "posargs", extend = true }, "-k", "integration"]]
+
+[tool.tox.env.min-integration]
+deps = { replace = "ref", env = "min", key = "deps" }
+runner = { replace = "ref", of = ["tool", "tox", "env", "min", "runner"] }  # env-ref fails: runner loads before envs
+base_python = { replace = "ref", env = "min", key = "base_python" }
+uv_resolution = { replace = "ref", env = "min", key = "uv_resolution" }
+dependency_groups = { replace = "ref", env = "dev-integration", key = "dependency_groups" }
+commands_pre = { replace = "ref", env = "dev-integration", key = "commands_pre" }
+commands = { replace = "ref", env = "dev-integration", key = "commands" }
+
+[tool.tox.env.py313-pre]
+
+[tool.tox.env.py314-pre]
+
+[tool.tox.env.py315-pre]
+
+[tool.tox.env.py315-pre-integration]
+dependency_groups = { replace = "ref", env = "dev-integration", key = "dependency_groups" }
+commands_pre = { replace = "ref", env = "dev-integration", key = "commands_pre" }
+commands = { replace = "ref", env = "dev-integration", key = "commands" }
+
+[tool.tox.env.typecheck]
+description = "Static type checks"
+base_python = { replace = "ref", env = "dev", key = "base_python" }
+dependency_groups = ["test", "types"]
+commands = [["mypy", "src", "tests"]]

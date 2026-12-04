@@ -18,7 +18,7 @@ For BIDS derivative discovery (`collect_derivatives`, `collect_fieldmaps`):
 pip install 'nipost[bids]'
 ```
 
-**Requires Python ≥ 3.12.**
+**Requires Python ≥ 3.13.**
 
 ## Quick start
 
@@ -78,9 +78,7 @@ bold, pe_info = prepare_epi(nb.load(bold_file), bold_metadata)
 # and its gradient, which drives the per-frame susceptibility Jacobian
 # The run's fieldmap is the ID whose entry found a transform; none means SDC was skipped
 fmap_std = grad_std = None
-fmapid, fmap_xfms = next(
-    ((k, v) for k, v in func['fmap_transforms'].items() if v), (None, None)
-)
+fmapid, fmap_xfms = next(((k, v) for k, v in func['fmap_transforms'].items() if v), (None, None))
 if fmapid is not None:
     fmap2std = load_transforms(
         [fmap_xfms['run2fmap'], *run2anat_xfms, anat2std_xfm],
@@ -244,7 +242,7 @@ their key. Pass the fieldmap IDs from `collect_fieldmaps`' result as
 
 ## Python version support
 
-nipost supports Python ≥ 3.12.
+nipost supports Python ≥ 3.13.
 
 ## License
 
