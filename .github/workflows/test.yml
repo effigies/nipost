@@ -11,8 +11,6 @@ on:
     branches:
       - main
       - maint/*
-  schedule:
-    - cron: '0 0 * * 1'
   # Allow job to be triggered manually from GitHub interface
   workflow_dispatch:
 
@@ -62,60 +60,42 @@ jobs:
           # arm64
           - macos-latest
           - ubuntu-24.04-arm
-        # Cover oldest and newest supported on all arches
-        python-version: ['3.12', '3.14', '3.14t']
-        dependencies: ['latest']
-        test: ['unit']
+        env: [dev, dev-t, min]
         include:
-          # Latest dependencies on intermediate Python(s)
-          - {python-version: '3.13', test: unit, dependencies: latest, os: ubuntu-latest}
-          # Integration tests, with minimum dependencies and latest
-          - {python-version: '3.12', test: integration, dependencies: min, os: ubuntu-latest}
-          - {python-version: '3.14', test: integration, dependencies: latest, os: ubuntu-latest}
-
-    env:
-      DEPENDS: ${{ matrix.dependencies }}
-      TEST: ${{ matrix.test }}
+          # Integration tests, with latest and minimum dependencies
+          - { env: dev-integration, os: ubuntu-latest }
+          - { env: min-integration, os: ubuntu-latest }
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true
           fetch-depth: 0
+          persist-credentials: false
       - name: Set git user
         run: |
           git config --global user.name "CI"
           git config --global user.email "none@example.com"
-      - name: Setup uv and Python ${{ matrix.python-version }}
+      - name: Setup uv
         uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
         with:
-          python-version: ${{ matrix.python-version }}
-          activate-environment: true
           # ** globs throw ENOTDIR on dangling symlinks
           cache-dependency-glob: |
             pyproject.toml
             uv.lock
-      - name: Display Python version
-        run: python -c "import sys; print(sys.version)"
       - name: Install tox
-        run: uv tool install -v tox --with=tox-uv --with=tox-gh-actions
+        run: uv tool install -v tox --with=tox-uv
       - name: Show tox config
-        run: tox c
+        run: tox c -e ${{ matrix.env }}
       - name: Setup test suite
-        run: tox run -vv --notest
+        run: tox run -vv --notest -e ${{ matrix.env }}
       - name: Run test suite
-        run: tox -v --skip-pkg-install --exit-and-dump-after 1200
+        run: tox run -v --skip-pkg-install --exit-and-dump-after 1200 -e ${{ matrix.env }}
       - uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7.0.0
         if: ${{ always() }}
         with:
           files: cov.xml
           token: ${{ secrets.CODECOV_TOKEN }}
-      - name: Upload pytest test results
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: pytest-results-${{ matrix.os }}-${{ matrix.python-version }}-${{ matrix.dependencies }}-${{ matrix.architecture }}
-          path: test-results.xml
-        if: ${{ always() }}
 
   publish:
     runs-on: ubuntu-latest
@@ -133,4 +113,4 @@ jobs:
           path: dist
 
       - name: Upload package to PyPI
-        uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # v1.14.2
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
