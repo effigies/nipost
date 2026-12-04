@@ -18,7 +18,7 @@ For BIDS derivative discovery (`collect_derivatives`, `collect_fieldmaps`):
 pip install 'nipost[bids]'
 ```
 
-**Requires Python ≥ 3.12.**
+**Requires Python ≥ 3.13.**
 
 ## Quick start
 
@@ -244,7 +244,7 @@ their key. Pass the fieldmap IDs from `collect_fieldmaps`' result as
 
 ## Python version support
 
-nipost supports Python ≥ 3.12.
+nipost supports Python ≥ 3.13.
 
 ## License
 

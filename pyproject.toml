@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "nipost"
 description = "Minimal-derivatives resampling for the NiPreps post-processing family"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.13"
 license = "Apache-2.0"
 dynamic = ["version"]
 dependencies = [
@@ -30,9 +30,11 @@ datalad = [
     "git-annex>=10.20260717",
 ]
 test = [
-    "pytest >= 7",
+    "pytest >= 7.1",
     "pytest-cov >= 4",
+    "coverage[toml] >= 6.0",
     "nilearn >= 0.12.1",
+    "templateflow >= 25.1.0",
 ]
 types = [
     "mypy>=2.1.0",
@@ -61,7 +63,7 @@ quote-style = "single"
 extend-select = ["I"]
 
 [tool.mypy]
-python_version = "3.12"
+python_version = "3.13"
 files = ["src"]
 check_untyped_defs = true
 no_implicit_optional = true
