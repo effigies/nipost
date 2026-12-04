@@ -122,7 +122,11 @@ description = "Pytest with coverage"
 runner = { replace = "if", condition = "factor.pre", then = "uv-venv-runner", else = "uv-venv-lock-runner" }
 extras = ["bids"]
 dependency_groups = ["test"]
-pass_env = ["PY_COLORS", "FORCE_COLOR", "NO_COLOR", "CLICOLOR", "CLICOLOR_FORCE", "OPENBLAS_CORETYPE"]
+pass_env = [
+  "PY_COLORS", "FORCE_COLOR", "NO_COLOR", "CLICOLOR", "CLICOLOR_FORCE", "OPENBLAS_CORETYPE",
+  # Ensure getuser() works on Windows
+  "LOGNAME", "USER", "LNAME", "USERNAME",
+]
 commands = [["pytest", { replace = "posargs", extend = true }, "-k", "not integration"]]
 pip_pre = { replace = "if", condition = "factor.pre", then = true, else = false }
 
