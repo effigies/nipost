@@ -62,6 +62,10 @@ quote-style = "single"
 [tool.ruff.lint]
 extend-select = ["I"]
 
+[tool.codespell]
+skip = "uv.lock,tests/data,*.svg,*.ipynb"
+ignore-words-list = "als,querys"
+
 [tool.mypy]
 python_version = "3.13"
 files = ["src"]
