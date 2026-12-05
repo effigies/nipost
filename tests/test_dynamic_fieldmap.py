@@ -121,6 +121,42 @@ def test_jacobian_per_volume():
     assert_allclose(resample(img(ones), img(fields)), 1.0, atol=1e-6)
 
 
+def test_jacobian_sampled_after_motion_before_distortion():
+    """The Jacobian is the field gradient at the motion-mapped, undistorted coordinates.
+
+    The PE derivative of ``F = a * j**2 + b * i * j`` varies along both i and PE (j),
+    so a gradient sampled before head motion, or at the distortion-shifted coordinates,
+    gives another answer. The derivative is linear, so linear interpolation is exact.
+    """
+    a, b, trt = 0.1, 0.2, 0.1  # up to ~4.5 voxels of distortion
+    i, j, _ = np.indices(SHAPE, dtype='f4')
+    field = a * j**2 + b * i * j
+    gradient = np.stack([b * j, 2 * a * j + b * i, np.zeros_like(i)], axis=-1)
+
+    translations = ([0.0, 0.0, 0.0], [1.5, 0.5, 0.0])
+    hmc_xfms = [nb.affines.from_matvec(np.eye(3), t) for t in translations]
+    coordinates = np.indices(SHAPE, dtype='f4')
+
+    jac = resample_series(
+        np.ones((*SHAPE, 2), dtype='f4'),
+        coordinates,
+        [(PE_AXIS, trt)] * 2,
+        np.stack([gradient] * 2, axis=-2),
+        hmc_xfms,
+        np.stack([field] * 2, axis=-1),
+        order=1,
+        mode='nearest',
+        fmap_space='volume',
+    )
+
+    # Keep motion-mapped coordinates inside the grid, where the gradient is not clamped
+    inside = (slice(0, -2), slice(0, -1), slice(None))
+    for vol, t in enumerate(translations):
+        moved_i, moved_j = i + t[0], j + t[1]
+        expected = 1 + trt * (2 * a * moved_j + b * moved_i)
+        assert_allclose(jac[..., vol][inside], expected[inside], rtol=1e-5)
+
+
 def test_jacobian_matches_spline_gradient():
     """A dynamic field's Jacobian matches the spline gradient of the same static field."""
     bold, _ = epi(RAS_2MM, (10, 10, 10), 'i')
