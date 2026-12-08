@@ -101,6 +101,27 @@ bold_mni = resample_image(
 )
 ```
 
+### Dynamic fieldmaps
+
+A dynamic fieldmap has one field per BOLD volume, on the voxel grid of the BOLD series,
+each in the undistorted space of that BOLD volume before head-motion correction. Pass it
+with `fieldmap_space='source'`, and each volume's field is sampled after head motion.
+For Jacobian modulation, pass `fieldmap_gradient='estimate'`: the derivative of each
+volume's field along its phase-encoding axis is estimated by central differences. The
+fieldmap is reoriented to match the BOLD series:
+
+```python
+bold_mni = resample_image(
+    source=bold,
+    target=target,
+    transforms=run2std,
+    fieldmap=nb.load(dynamic_fmap_file),
+    pe_info=pe_info,
+    fieldmap_gradient='estimate',
+    fieldmap_space='source',
+)
+```
+
 ## API reference
 
 ### Core (no optional dependencies)
