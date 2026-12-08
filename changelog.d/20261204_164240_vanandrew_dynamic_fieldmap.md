@@ -1,8 +1,10 @@
 ### Added
 
-- `resample_image(fieldmap_space='volume')` applies a dynamic fieldmap: a 4D field on
-  the voxel grid of the source, with one volume per source volume, each sampled after
-  head motion. With `fieldmap_gradient`, each volume is multiplied by the Jacobian of its
-  own field.
-- `estimate_gradient()` estimates the gradient of a fieldmap sampled on a voxel grid, in
-  Hz/mm along its world axes, for `resample_image(fieldmap_gradient=)`.
+- `resample_image(fieldmap_space='source')` applies a dynamic fieldmap: one field per
+  source volume, on the voxel grid of the source, each sampled after head motion. With
+  `fieldmap_gradient='estimate'`, each volume is multiplied by the Jacobian of its own
+  field, from central differences along its phase-encoding axis.
+
+### Changed
+
+- `resample_image()` arguments after `transforms` are keyword-only.

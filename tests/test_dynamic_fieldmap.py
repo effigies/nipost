@@ -6,13 +6,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from nipost import (
-    ensure_positive_cosines,
-    estimate_gradient,
-    prepare_epi,
-    reconstruct_fieldmap,
-    resample_image,
-)
+from nipost import ensure_positive_cosines, prepare_epi, reconstruct_fieldmap, resample_image
 from nipost.resampling import resample_series
 from tests.test_fieldmap_reconstruct import ramp_coefficients
 from tests.test_frame_jacobian import RAS_2MM, epi, frame_jacobians
@@ -38,7 +32,7 @@ def img(data, affine=None):
     return nb.Nifti1Image(np.asarray(data, dtype='f4'), np.eye(4) if affine is None else affine)
 
 
-def resample(source, fieldmap, transforms=None, jacobian=False, space='volume'):
+def resample(source, fieldmap, transforms=None, jacobian=False, space='source'):
     """Resample onto the grid of ``source``, along PE_AXIS with readout time TRT."""
     nvols = source.shape[3] if source.ndim == 4 else 1
     out = resample_image(
@@ -47,7 +41,7 @@ def resample(source, fieldmap, transforms=None, jacobian=False, space='volume'):
         transforms=transforms if transforms is not None else nt.Affine(),
         fieldmap=fieldmap,
         pe_info=[(PE_AXIS, TRT)] * nvols,
-        fieldmap_gradient=estimate_gradient(fieldmap) if jacobian else None,
+        fieldmap_gradient='estimate' if jacobian else None,
         order=1,
         mode='nearest',
         fieldmap_space=space,
@@ -126,12 +120,12 @@ def test_jacobian_sampled_after_motion_before_distortion():
 
     The PE derivative of ``F = a * j**2 + b * i * j`` varies along both i and PE (j),
     so a gradient sampled before head motion, or at the distortion-shifted coordinates,
-    gives another answer. The derivative is linear, so linear interpolation is exact.
+    gives another answer. Central differences of ``F`` are exact away from the PE edges,
+    and the derivative is linear, so linear interpolation is exact.
     """
     a, b, trt = 0.1, 0.2, 0.1  # up to ~4.5 voxels of distortion
     i, j, _ = np.indices(SHAPE, dtype='f4')
     field = a * j**2 + b * i * j
-    gradient = np.stack([b * j, 2 * a * j + b * i, np.zeros_like(i)], axis=-1)
 
     translations = ([0.0, 0.0, 0.0], [1.5, 0.5, 0.0])
     hmc_xfms = [nb.affines.from_matvec(np.eye(3), t) for t in translations]
@@ -141,16 +135,17 @@ def test_jacobian_sampled_after_motion_before_distortion():
         np.ones((*SHAPE, 2), dtype='f4'),
         coordinates,
         [(PE_AXIS, trt)] * 2,
-        np.stack([gradient] * 2, axis=-2),
+        'estimate',
         hmc_xfms,
         np.stack([field] * 2, axis=-1),
         order=1,
         mode='nearest',
-        fmap_space='volume',
+        fmap_space='source',
     )
 
-    # Keep motion-mapped coordinates inside the grid, where the gradient is not clamped
-    inside = (slice(0, -2), slice(0, -1), slice(None))
+    # Keep motion-mapped coordinates inside the grid, where the gradient is not clamped,
+    # and away from the PE edges, where the differences are one-sided
+    inside = (slice(0, -2), slice(1, -2), slice(None))
     for vol, t in enumerate(translations):
         moved_i, moved_j = i + t[0], j + t[1]
         expected = 1 + trt * (2 * a * moved_j + b * moved_i)
@@ -171,10 +166,10 @@ def test_jacobian_matches_spline_gradient():
         transforms=nt.Affine(),
         fieldmap=fieldmap,
         pe_info=pe_info,
-        fieldmap_gradient=estimate_gradient(fieldmap),
+        fieldmap_gradient='estimate',
         order=1,
         mode='nearest',
-        fieldmap_space='volume',
+        fieldmap_space='source',
     )
 
     assert_allclose(np.asanyarray(dynamic.dataobj), static_jac, atol=1e-5)
@@ -182,7 +177,10 @@ def test_jacobian_matches_spline_gradient():
 
 @pytest.mark.parametrize('code', ['i', 'i-', 'j', 'j-'])
 def test_reoriented_source_and_field(code):
-    """A source and its field, stored flipped and reoriented together, match RAS."""
+    """A source and its field, stored flipped, match RAS.
+
+    The field is reoriented to the source, whether or not the caller reoriented it.
+    """
     rng = np.random.default_rng(3)
     data = rng.random((*SHAPE, 2)).astype('f4')
     fields = np.stack([smooth_field(rng), smooth_field(rng)], axis=-1)
@@ -201,46 +199,23 @@ def test_reoriented_source_and_field(code):
     ):
         meta = {'PhaseEncodingDirection': pe_code, 'TotalReadoutTime': TRT}
         source, pe_info = prepare_epi(img(arrays[0], affine), meta)
-        # The gradient is taken as stored, then reoriented with the field
-        stored_field = img(arrays[1], affine)
-        gradient, _ = ensure_positive_cosines(estimate_gradient(stored_field))
-        fieldmap, _ = ensure_positive_cosines(stored_field)
-        out = resample_image(
-            source=source,
-            target=img(np.zeros(SHAPE), ras_affine),
-            transforms=nt.Affine(),
-            fieldmap=fieldmap,
-            pe_info=pe_info,
-            fieldmap_gradient=gradient,
-            order=1,
-            mode='nearest',
-            fieldmap_space='volume',
-        )
-        results.append(np.asanyarray(out.dataobj))
-
-    assert_allclose(results[1], results[0], atol=1e-5)
-
-
-def test_estimate_gradient():
-    """The gradient of a linear field is its slope along the world axes, in Hz/mm."""
-    slope = np.array([0.5, -2.0, 3.0])  # Hz/mm
-    rotation = nb.affines.from_matvec(
-        np.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]) @ np.diag([2.0, 3.0, 2.5]),
-        [10.0, -4.0, 7.0],
-    )
-    world = nb.affines.apply_affine(rotation, np.moveaxis(np.indices(SHAPE), 0, -1))
-    field = world @ slope
-
-    for data, nvols in ((field, 1), (np.stack([field, 2 * field], axis=-1), 2)):
-        gradient = estimate_gradient(img(data, rotation))
-        assert gradient.shape == (*SHAPE, nvols, 3)
-        assert_allclose(gradient.affine, rotation)
-        for vol in range(nvols):
-            assert_allclose(
-                gradient.dataobj[..., vol, :],
-                np.broadcast_to((vol + 1) * slope, (*SHAPE, 3)),
-                rtol=1e-5,
+        stored = img(arrays[1], affine)
+        for fieldmap in (stored, ensure_positive_cosines(stored)[0]):
+            out = resample_image(
+                source=source,
+                target=img(np.zeros(SHAPE), ras_affine),
+                transforms=nt.Affine(),
+                fieldmap=fieldmap,
+                pe_info=pe_info,
+                fieldmap_gradient='estimate',
+                order=1,
+                mode='nearest',
+                fieldmap_space='source',
             )
+            results.append(np.asanyarray(out.dataobj))
+
+    for result in results[1:]:
+        assert_allclose(result, results[0], atol=1e-5)
 
 
 def test_validation():
@@ -249,29 +224,27 @@ def test_validation():
     field = smooth_field(rng)
     fields = img(np.stack([field] * 3, axis=-1))
 
-    with pytest.raises(ValueError, match='one volume per source volume'):
+    with pytest.raises(ValueError, match=r'must have shape \(12, 14, 10, 3\)'):
         resample(source, img(np.stack([field] * 2, axis=-1)))
-    with pytest.raises(ValueError, match='voxel grid of source'):
+    with pytest.raises(ValueError, match=r'must have shape \(12, 14, 10, 3\)'):
         resample(source, img(field))
     shifted = nb.affines.from_matvec(np.eye(3), [2, 0, 0])
-    with pytest.raises(ValueError, match='voxel grid of source'):
+    with pytest.raises(ValueError, match='affine does not match'):
         resample(source, img(np.stack([field] * 3, axis=-1), shifted))
     with pytest.raises(ValueError, match='requires fieldmap'):
         resample(source, None)
-    for gradient in (
-        img(np.zeros((*SHAPE, 1, 3))),
-        img(np.zeros((*SHAPE, 3, 3)), shifted),
-    ):
-        with pytest.raises(ValueError, match='voxel grid of fieldmap'):
-            resample_image(
-                source=source,
-                target=img(np.zeros(SHAPE)),
-                transforms=nt.Affine(),
-                fieldmap=fields,
-                pe_info=[(PE_AXIS, TRT)] * 3,
-                fieldmap_gradient=gradient,
-                fieldmap_space='volume',
-            )
+    with pytest.raises(ValueError, match="takes fieldmap_gradient='estimate' or None"):
+        resample_image(
+            source=source,
+            target=img(np.zeros(SHAPE)),
+            transforms=nt.Affine(),
+            fieldmap=fields,
+            pe_info=[(PE_AXIS, TRT)] * 3,
+            fieldmap_gradient=img(np.zeros((*SHAPE, 1, 3))),
+            fieldmap_space='source',
+        )
+    with pytest.raises(ValueError, match='use reconstruct_gradient'):
+        resample(source, img(field), jacobian=True, space='target')
     with pytest.raises(ValueError, match='fieldmap_gradient requires fieldmap'):
         resample_image(
             source=source,
@@ -279,7 +252,7 @@ def test_validation():
             transforms=nt.Affine(),
             fieldmap=None,
             pe_info=[(PE_AXIS, TRT)] * 3,
-            fieldmap_gradient=estimate_gradient(fields),
+            fieldmap_gradient='estimate',
         )
 
 
@@ -287,13 +260,24 @@ def test_low_level_validation():
     coordinates = np.indices(SHAPE, dtype='f4')
     fields = np.zeros((*SHAPE, 2), dtype='f4')
 
-    with pytest.raises(ValueError, match=r'must be 4D with 2 volume\(s\)'):
-        resample_series(
-            np.ones((*SHAPE, 2), dtype='f4'), coordinates, [(PE_AXIS, TRT)] * 2, None, None,
-            fields[..., 0], fmap_space='volume',
-        )  # fmt: skip
-    with pytest.raises(ValueError, match='fieldmap gradient must have shape'):
+    for wrong in (fields[..., 0], fields[1:]):
+        with pytest.raises(ValueError, match=r'must have shape \(12, 14, 10, 2\)'):
+            resample_series(
+                np.ones((*SHAPE, 2), dtype='f4'), coordinates, [(PE_AXIS, TRT)] * 2, None,
+                None, wrong, fmap_space='source',
+            )  # fmt: skip
+    with pytest.raises(ValueError, match="takes fieldmap_gradient='estimate' or None"):
         resample_series(
             np.ones((*SHAPE, 2), dtype='f4'), coordinates, [(PE_AXIS, TRT)] * 2,
-            np.zeros((*SHAPE, 3), dtype='f4'), None, fields, fmap_space='volume',
+            np.zeros((*SHAPE, 2, 3), dtype='f4'), None, fields, fmap_space='source',
+        )  # fmt: skip
+    with pytest.raises(ValueError, match='requires a source-space fieldmap'):
+        resample_series(
+            np.ones((*SHAPE, 2), dtype='f4'), coordinates, [(PE_AXIS, TRT)] * 2,
+            'estimate', None, fields[..., 0],
+        )  # fmt: skip
+    with pytest.raises(ValueError, match="Unknown fieldmap_gradient 'estimated'"):
+        resample_series(
+            np.ones((*SHAPE, 2), dtype='f4'), coordinates, [(PE_AXIS, TRT)] * 2,
+            'estimated', None, fields, fmap_space='source',
         )  # fmt: skip
