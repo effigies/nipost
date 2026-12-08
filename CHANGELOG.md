@@ -2,6 +2,30 @@
 
 <!-- scriv-insert-here -->
 
+<a id='changelog-0.3.0'></a>
+# 0.3.0 — 2026-12-08
+
+## Added
+
+- `resample_image(fieldmap_space='source')` applies a dynamic fieldmap: one field per
+  source volume, on the voxel grid of the source, each sampled after head motion. With
+  `fieldmap_gradient='estimate'`, each volume is multiplied by the Jacobian of its own
+  field, from central differences along its phase-encoding axis.
+
+## Changed
+
+- `resample_image()` arguments after `transforms` are keyword-only.
+
+## Removed
+
+- Support for Python 3.12, following SPEC 0.
+
+## Infrastructure
+
+- Tests run in tox environments locked by `uv.lock`, configured in `pyproject.toml`;
+  pre-release dependencies are tested weekly; style checks run through pre-commit;
+  Dependabot updates dependencies quarterly.
+
 <a id='changelog-0.2.0'></a>
 # 0.2.0 — 2026-11-12
 
