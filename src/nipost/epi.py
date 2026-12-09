@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import warnings
 
 import nibabel as nb
 
@@ -31,6 +32,9 @@ def ensure_positive_cosines(
     *positive*, respecting the axes ordering.
     For instance, *LAS* -> *RAS* or *ALS* -> *ARS*.
 
+    .. deprecated:: 0.4
+        Resampling needs no reorientation; see `get_pe_info`. Will be removed in 0.5.
+
     Returns
     -------
     img : nibabel.spatialimages.SpatialImage
@@ -38,6 +42,12 @@ def ensure_positive_cosines(
     axcodes : tuple[str, ...]
         Axis codes of the **original** image.
     """
+    warnings.warn(
+        'ensure_positive_cosines is deprecated and will be removed in nipost 0.5; '
+        'pass the image as stored, with get_pe_info.',
+        DeprecationWarning,
+        stacklevel=2,
+    )
     in_ornt = nb.io_orientation(img.affine)
     img_axcodes = nb.orientations.ornt2axcodes(in_ornt)
     out_ornt = in_ornt.copy()

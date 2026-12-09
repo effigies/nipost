@@ -135,7 +135,7 @@ bold_mni = resample_image(
 | `nipost.load_transforms`         | Load a series of transform files and compose them into a `nitransforms` chain.                  |
 | `nipost.get_trt`                 | Derive the total readout time from BIDS sidecar metadata.                                       |
 | `nipost.get_pe_info`             | Derive per-volume phase-encoding info from BIDS metadata, in the image's voxel axes.            |
-| `nipost.ensure_positive_cosines` | Reorient an image so all direction cosines are positive (normalises PE axis bookkeeping).       |
+| `nipost.ensure_positive_cosines` | Deprecated: reorient an image so all direction cosines are positive.                            |
 
 ### `nipost[bids]` extra
 
