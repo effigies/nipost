@@ -9,10 +9,11 @@ import nitransforms as nt
 def load_transforms(xfm_paths: list[Path], inverse: list[bool]) -> nt.base.TransformBase:
     """Load a series of transforms as a nitransforms TransformChain
 
+    ``inverse`` has one flag per path, or a single flag for all of them.
     An empty list will return an identity transform
     """
     if len(inverse) == 1:
-        inverse *= len(xfm_paths)
+        inverse = inverse * len(xfm_paths)
     elif len(inverse) != len(xfm_paths):
         raise ValueError('Mismatched number of transforms and inverses')
 
