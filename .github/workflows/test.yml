@@ -65,6 +65,8 @@ jobs:
           # Integration tests, with latest and minimum dependencies
           - { env: dev-integration, os: ubuntu-latest }
           - { env: min-integration, os: ubuntu-latest }
+          # Static type checks
+          - { env: typecheck, os: ubuntu-latest }
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -92,7 +94,7 @@ jobs:
       - name: Run test suite
         run: tox run -v --skip-pkg-install --exit-and-dump-after 1200 -e ${{ matrix.env }}
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        if: ${{ always() }}
+        if: ${{ always() && matrix.env != 'typecheck' }}
         with:
           files: cov.xml
           token: ${{ secrets.CODECOV_TOKEN }}
