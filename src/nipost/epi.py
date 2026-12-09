@@ -186,35 +186,3 @@ def get_pe_info(
     if pe_dir.endswith('-'):
         trt = -trt
     return [('ijk'.index(pe_dir[0]), trt)] * (img.shape[3] if img.ndim == 4 else 1)
-
-
-def prepare_epi(
-    img: nb.spatialimages.SpatialImage, metadata: dict[str, Any]
-) -> tuple[nb.spatialimages.SpatialImage, list[tuple[int, float]]]:
-    """Prepare an EPI image for resampling.
-
-    For simplicity, the EPI image is reoriented to have all positive direction cosines.
-    This function updates the PhaseEncodingDirection metadata accordingly,
-    and returns the reoriented image and the corresponding phase encoding information.
-
-    Returns
-    -------
-    img : :class:`~nibabel.spatialimages.SpatialImage`
-        Reoriented EPI image with all positive direction cosines.
-    pe_info : list[tuple[int, float]]
-        A tuple of (axis-index, signed-readout-time) for each volume in the EPI image.
-    """
-    source, axcodes = ensure_positive_cosines(img)
-
-    trt = get_trt(metadata, img)
-    pe_dir = metadata['PhaseEncodingDirection']
-    pe_axis = 'ijk'.index(pe_dir[0])
-
-    pe_flip = pe_dir.endswith('-')
-    axis_flip = axcodes[pe_axis] in 'LPI'
-
-    pe_info: list[tuple[int, float]] = [
-        (pe_axis, -trt if (axis_flip ^ pe_flip) else trt)
-    ] * source.shape[3]
-
-    return source, pe_info

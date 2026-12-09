@@ -25,8 +25,8 @@ pip install 'nipost[bids]'
 ```python
 import nibabel as nb
 from nipost import (
+    get_pe_info,
     load_transforms,
-    prepare_epi,
     reconstruct_fieldmap,
     reconstruct_gradient,
     resample_image,
@@ -71,8 +71,9 @@ run2std = load_transforms(
     inverse=[False],
 )
 
-# Orient the BOLD image and derive the phase-encoding info resampling needs
-bold, pe_info = prepare_epi(nb.load(bold_file), bold_metadata)
+# Phase-encoding info for the BOLD series, in its voxel axes as stored
+bold = nb.load(bold_file)
+pe_info = get_pe_info(bold_metadata, bold)
 
 # 3. Reconstruct the fieldmap (B-Spline coefficients → Hz image in target space)
 # and its gradient, which drives the per-frame susceptibility Jacobian
@@ -133,7 +134,7 @@ bold_mni = resample_image(
 | `nipost.reconstruct_gradient`    | Evaluate the fieldmap gradient at the voxels of a target space.                                 |
 | `nipost.load_transforms`         | Load a series of transform files and compose them into a `nitransforms` chain.                  |
 | `nipost.get_trt`                 | Derive the total readout time from BIDS sidecar metadata.                                       |
-| `nipost.prepare_epi`             | Reorient an EPI image and derive per-volume phase-encoding info from its metadata.              |
+| `nipost.get_pe_info`             | Derive per-volume phase-encoding info from BIDS metadata, in the image's voxel axes.            |
 | `nipost.ensure_positive_cosines` | Reorient an image so all direction cosines are positive (normalises PE axis bookkeeping).       |
 
 ### `nipost[bids]` extra
