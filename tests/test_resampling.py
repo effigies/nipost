@@ -115,3 +115,39 @@ def test_resample_image_output_dtype(ramp_volume, output_dtype, expected, n_volu
 
     assert np.asanyarray(out.dataobj).dtype == expected
     assert out.get_data_dtype() == expected
+
+
+def test_resample_image_non_nifti_source(ramp_volume):
+    """A source without NIfTI time units (here MGH) resamples into a NIfTI target."""
+    vol = np.asanyarray(ramp_volume.dataobj)
+    source = nb.MGHImage(np.stack([vol, vol], axis=-1), np.eye(4))
+
+    out = resample_image(
+        source=source,
+        target=ramp_volume,
+        transforms=nt.Affine(),
+        fieldmap=None,
+        pe_info=None,
+        order=1,
+    )
+
+    assert np.allclose(out.dataobj, source.dataobj, atol=1e-4)
+    assert out.header.get_xyzt_units() == ('unknown', 'unknown')
+
+
+def test_resample_image_non_nifti_target(ramp_volume):
+    """A non-NIfTI target produces a non-NIFTI output."""
+    vol = np.asanyarray(ramp_volume.dataobj)
+    source = nb.Nifti1Image(np.stack([vol, vol], axis=-1), ramp_volume.affine)
+    target = nb.MGHImage.from_image(ramp_volume)
+
+    out = resample_image(
+        source=source,
+        target=target,
+        transforms=nt.Affine(),
+        fieldmap=None,
+        pe_info=None,
+        order=1,
+    )
+
+    assert np.allclose(out.dataobj, source.dataobj, atol=1e-4)
