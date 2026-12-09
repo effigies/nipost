@@ -166,6 +166,22 @@ def get_trt(
     raise ValueError('Unknown total-readout time specification')
 
 
+def get_pe_info(
+    metadata: dict[str, Any], img: nb.spatialimages.SpatialImage
+) -> list[tuple[int, float]]:
+    """Return one ``(axis, signed total readout time)`` per volume of ``img`` (1 for 3-D).
+
+    The axis is a voxel axis of ``img`` as stored. The time is negative for a ``-`` direction.
+    The total readout time comes from ``get_trt(metadata, img)``. The data array is not read.
+
+    >>> import numpy as np
+    >>> img = nb.Nifti1Image(np.zeros((4, 4, 4, 2)), np.eye(4))
+    >>> get_pe_info({'PhaseEncodingDirection': 'j-', 'TotalReadoutTime': 0.05}, img)
+    [(1, -0.05), (1, -0.05)]
+    """
+    raise NotImplementedError
+
+
 def prepare_epi(
     img: nb.spatialimages.SpatialImage, metadata: dict[str, Any]
 ) -> tuple[nb.spatialimages.SpatialImage, list[tuple[int, float]]]:

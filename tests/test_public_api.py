@@ -11,6 +11,7 @@ def test_public_symbols_exposed():
         'prepare_epi',
         'load_transforms',
         'get_trt',
+        'get_pe_info',
         'ensure_positive_cosines',
     ):
         assert hasattr(nipost, name), name

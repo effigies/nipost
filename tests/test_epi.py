@@ -2,8 +2,12 @@
 import nibabel as nb
 import numpy as np
 import pytest
+from nibabel.spatialimages import SpatialImage
 
-from nipost.epi import ensure_positive_cosines, get_trt, prepare_epi
+import nipost.epi
+from nipost.epi import ensure_positive_cosines, get_pe_info, get_trt, prepare_epi
+
+PRS_AFFINE = np.array([[0.0, 2, 0, 0], [-2, 0, 0, 0], [0, 0, 2, 0], [0, 0, 0, 1]])
 
 
 def _img(affine):
@@ -43,8 +47,7 @@ def test_get_trt_unknown_raises():
 
 
 def test_prepare_epi():
-    affine = np.array([[0.0, 2, 0, 0], [-2, 0, 0, 0], [0, 0, 2, 0], [0, 0, 0, 1]])
-    img = _img(affine)
+    img = _img(PRS_AFFINE)
     metadata = {'PhaseEncodingDirection': 'j', 'TotalReadoutTime': 0.003}
 
     assert nb.aff2axcodes(img.affine) == ('P', 'R', 'S')
@@ -69,3 +72,40 @@ def test_prepare_epi():
     _, pe_info = prepare_epi(img, metadata)
     # PE direction is P->A, so positive TRT
     assert pe_info == [(0, 0.003)] * 4
+
+
+@pytest.mark.parametrize(
+    'affine', [np.eye(4), np.diag([-2.0, 2, 2, 1]), PRS_AFFINE], ids=['RAS', 'LAS', 'PRS']
+)
+def test_get_pe_info(affine):
+    """Validate that pe_info is determined strictly from metadata, not orientation.
+
+    This looks like weird overkill, but the previous prepare_epi() function flipped images
+    and had to adjust the axis and sign accordingly. Making sure we do the simple, correct thing.
+    """
+    img = _img(affine)
+    nvols = img.shape[3]
+    md: dict[str, str | float] = {'TotalReadoutTime': (trt := 0.05)}
+    for axis, ijk in enumerate('ijk'):
+        for pedir, signed_trt in ((f'{ijk}', trt), (f'{ijk}-', -trt)):
+            md['PhaseEncodingDirection'] = pedir
+            assert get_pe_info(md, img) == [(axis, signed_trt)] * nvols
+
+
+def test_get_pe_info_3d():
+    meta = {'PhaseEncodingDirection': 'j', 'TotalReadoutTime': 0.05}
+    assert get_pe_info(meta, nb.Nifti1Image(np.zeros((4, 4, 4), 'f4'), np.eye(4))) == [(1, 0.05)]
+
+
+def test_get_pe_info_leaves_data_unread(tmp_path):
+    # TRT from echo spacing needs N_pe, from the header: 0.001 * (4 - 1)
+    _img(np.eye(4)).to_filename(tmp_path / 'bold.nii.gz')
+    img = nipost.epi.load_api(tmp_path / 'bold.nii.gz', SpatialImage)
+    meta = {'PhaseEncodingDirection': 'j-', 'EffectiveEchoSpacing': 0.001}
+    assert get_pe_info(meta, img) == [(1, pytest.approx(-0.003))] * 4
+    assert not img.in_memory
+
+
+def test_get_pe_info_requires_direction():
+    with pytest.raises(ValueError, match='PhaseEncodingDirection'):
+        get_pe_info({'TotalReadoutTime': 0.05}, _img(np.eye(4)))
