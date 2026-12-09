@@ -59,6 +59,18 @@ def test_mismatched_inverse_length_raises(tmp_path):
         load_transforms([p, p], [True, False, True])
 
 
+def test_single_inverse_flag_applies_to_every_transform(tmp_path):
+    paths = [tmp_path / 'a.txt', tmp_path / 'b.txt']
+    for path, xfm in zip(paths, (rigid(0.1, [1, 2, 3]), rigid(-0.3, [0, -4, 2])), strict=True):
+        xfm.to_filename(path, fmt='itk')
+    inverse = [True]
+
+    broadcast = load_transforms(paths, inverse)
+
+    assert inverse == [True]
+    assert_allclose(broadcast.map(POINTS), load_transforms(paths, [True, True]).map(POINTS))
+
+
 def test_collapse_transforms_merges_affines():
     a, b, c = rigid(0.1, [1, 2, 3]), rigid(-0.3, [0, -4, 2]), rigid(0.5, [2, 0, -1])
     chain = nt.TransformChain([a, nt.TransformChain([b, nt.base.TransformBase()]), c])
