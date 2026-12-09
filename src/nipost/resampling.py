@@ -588,11 +588,15 @@ def resample_image[T: SpatialImage](
     resampled_img = target.__class__(resampled_data, target.affine)
     resampled_img.set_data_dtype(resampled_data.dtype)
     resampled_img.header.set_zooms(target.header.get_zooms()[:3] + source.header.get_zooms()[3:])
-    if isinstance(resampled_img, nb.Nifti1Image):
-        resampled_img.set_sform(*target.header.get_sform(coded=True))
-        resampled_img.set_qform(*target.header.get_qform(coded=True))
-        resampled_img.header.set_xyzt_units(
-            target.header.get_xyzt_units()[0], source.header.get_xyzt_units()[1]
+    target_hdr, source_hdr = target.header, source.header
+    if isinstance(resampled_img, nb.Nifti1Image) and isinstance(target_hdr, nb.Nifti1Header):
+        resampled_img.set_sform(*target_hdr.get_sform(coded=True))
+        resampled_img.set_qform(*target_hdr.get_qform(coded=True))
+        time_units = (
+            source_hdr.get_xyzt_units()[1]
+            if isinstance(source_hdr, nb.Nifti1Header)
+            else 'unknown'
         )
+        resampled_img.header.set_xyzt_units(target_hdr.get_xyzt_units()[0], time_units)
 
     return resampled_img
