@@ -279,5 +279,5 @@ def test_low_level_validation():
     with pytest.raises(ValueError, match="Unknown fieldmap_gradient 'estimated'"):
         resample_series(
             np.ones((*SHAPE, 2), dtype='f4'), coordinates, [(PE_AXIS, TRT)] * 2,
-            'estimated', None, fields, fmap_space='source',
+            'estimated', None, fields, fmap_space='source',  # type: ignore[arg-type]
         )  # fmt: skip
