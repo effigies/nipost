@@ -187,6 +187,7 @@ async def resample_series_async(
         ``(1, -0.04)`` becomes ``[0, -0.04, 0]``, which indicates that a
         +1 Hz deflection in the field shifts 0.04 voxels toward the start
         of the data array in the second dimension.
+        One per volume of ``data``.
     fieldmap_gradient
         For ``fmap_space='target'``, the gradient of the fieldmap with respect to the
         source voxel index, in Hz per voxel, with shape ``(*fmap_hz.shape, 3)``. For
@@ -227,6 +228,17 @@ async def resample_series_async(
     """
     output = np.dtype(output_dtype) if output_dtype is not None else data.dtype
     n_volumes = data.shape[-1] if data.ndim == 4 else 1
+
+    if fmap_space not in ('target', 'source'):
+        raise ValueError(f"Unknown fieldmap space {fmap_space!r}; expected 'target' or 'source'.")
+    msg = f'Expected {n_volumes} {{}}, one per volume; got {{}}.'
+    if len(pe_info) != n_volumes:
+        raise ValueError(msg.format('pe_info entries', len(pe_info)))
+    if hmc_xfms and len(hmc_xfms) != n_volumes:
+        raise ValueError(msg.format('head-motion transforms', len(hmc_xfms)))
+    if not np.isfinite(fmap_hz).all():
+        raise ValueError('The fieldmap must be finite.')
+
     estimate = isinstance(fieldmap_gradient, str)
     if estimate and fieldmap_gradient != 'estimate':
         raise ValueError(f"Unknown fieldmap_gradient {fieldmap_gradient!r}; expected 'estimate'.")
@@ -334,6 +346,7 @@ def resample_series(
         ``(1, -0.04)`` becomes ``[0, -0.04, 0]``, which indicates that a
         +1 Hz deflection in the field shifts 0.04 voxels toward the start
         of the data array in the second dimension.
+        One per volume of ``data``.
     fieldmap_gradient
         For ``fmap_space='target'``, the gradient of the fieldmap with respect to the
         source voxel index, in Hz per voxel, with shape ``(*fmap_hz.shape, 3)``. For
@@ -426,6 +439,7 @@ def resample_image[T: SpatialImage](
         ``(1, -0.04)`` becomes ``[0, -0.04, 0]``, which indicates that a
         +1 Hz deflection in the field shifts 0.04 voxels toward the start
         of the data array in the second dimension.
+        One per volume of ``source``; required with ``fieldmap``.
     fieldmap_gradient
         The gradient of the fieldmap, for Jacobian modulation, depending on
         ``fieldmap_space``:
@@ -450,7 +464,7 @@ def resample_image[T: SpatialImage](
         Space of ``fieldmap``:
 
         ``'target'``
-            One field, sampled in the target space, applied to every volume of
+            One field, on the voxel grid of ``target``, applied to every volume of
             ``source``.
         ``'source'``
             One field per volume of ``source``, on the voxel grid of ``source``, each in
@@ -484,6 +498,8 @@ def resample_image[T: SpatialImage](
     """
     if fieldmap_gradient is not None and fieldmap is None:
         raise ValueError('fieldmap_gradient requires fieldmap')
+    if fieldmap is not None and pe_info is None:
+        raise ValueError('fieldmap requires pe_info')
     if fieldmap_space == 'source':
         if fieldmap is None:
             raise ValueError("fieldmap_space='source' requires fieldmap")
@@ -499,6 +515,19 @@ def resample_image[T: SpatialImage](
                 "A fieldmap with fieldmap_space='source' must be on the voxel grid of "
                 "source, but its affine does not match source's."
             )
+    elif fieldmap is not None:
+        # A target-space field is reconstructed on the target grid; any other grid is a mixup
+        for name, image, shape in (
+            ('fieldmap', fieldmap, target.shape[:3]),
+            ('fieldmap_gradient', fieldmap_gradient, (*target.shape[:3], 1, 3)),
+        ):
+            if image is None or isinstance(image, str):
+                continue
+            if image.shape != shape or not np.allclose(image.affine, target.affine, atol=1e-4):
+                raise ValueError(
+                    f'A target-space {name} must be on the voxel grid of target, with shape '
+                    f'{shape} and the affine of target; got shape {image.shape}.'
+                )
 
     if not isinstance(transforms, nt.TransformChain):
         transforms = nt.TransformChain([transforms])
@@ -530,7 +559,7 @@ def resample_image[T: SpatialImage](
     if fieldmap is None:
         fieldmap = nb.Nifti1Image(np.zeros(target.shape[:3], dtype='f4'), target.affine)
     if pe_info is None:
-        pe_info = [(0, 0) for _ in range(source.shape[-1])]
+        pe_info = [(0, 0)] * (source.shape[3] if source.ndim == 4 else 1)
     gradient: np.ndarray | Literal['estimate'] | None
     if fieldmap_gradient is None or isinstance(fieldmap_gradient, str):
         gradient = fieldmap_gradient
