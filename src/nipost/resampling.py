@@ -203,7 +203,7 @@ async def resample_series_async(
         per volume of ``data``, on the voxel grid of ``data``, with the volumes along the
         last axis; see :func:`resample_vol`.
     output_dtype
-        The dtype of the output array.
+        The dtype of the output array (default: the dtype of ``data``).
     order
         Order of interpolation (default: 3 = cubic)
     mode
@@ -225,7 +225,7 @@ async def resample_series_async(
         The resampled array, with shape ``coordinates.shape[1:] + (N,)``,
         where N is the number of volumes in ``data``.
     """
-    output: np.dtype | None = np.dtype(output_dtype) if output_dtype is not None else None
+    output = np.dtype(output_dtype) if output_dtype is not None else data.dtype
     n_volumes = data.shape[-1] if data.ndim == 4 else 1
     estimate = isinstance(fieldmap_gradient, str)
     if estimate and fieldmap_gradient != 'estimate':
@@ -350,7 +350,7 @@ def resample_series(
         per volume of ``data``, on the voxel grid of ``data``, with the volumes along the
         last axis; see :func:`resample_vol`.
     output_dtype
-        The dtype of the output array.
+        The dtype of the output array (default: the dtype of ``data``).
     order
         Order of interpolation (default: 3 = cubic)
     mode
@@ -465,7 +465,7 @@ def resample_image[T: SpatialImage](
     nthreads
         Number of threads to use for parallel resampling
     output_dtype
-        The dtype of the output array.
+        The dtype of the output array; ``None`` gives float32.
     order
         Order of interpolation of ``source`` (default: 3 = cubic). Does not apply to a
         source-space ``fieldmap``; see ``fieldmap_space``.
@@ -554,9 +554,16 @@ def resample_image[T: SpatialImage](
         prefilter=prefilter,
         fmap_space=fieldmap_space,
     )
-    resampled_img = target.__class__(resampled_data, target.affine, target.header)
-    resampled_img.set_data_dtype('f4')
-    # Preserve zooms of additional dimensions
+    # Geometry from target and timing from source; the rest of either header (a mask's
+    # intent and calibration, say) does not describe the output
+    resampled_img = target.__class__(resampled_data, target.affine)
+    resampled_img.set_data_dtype(resampled_data.dtype)
     resampled_img.header.set_zooms(target.header.get_zooms()[:3] + source.header.get_zooms()[3:])
+    if isinstance(resampled_img, nb.Nifti1Image):
+        resampled_img.set_sform(*target.header.get_sform(coded=True))
+        resampled_img.set_qform(*target.header.get_qform(coded=True))
+        resampled_img.header.set_xyzt_units(
+            target.header.get_xyzt_units()[0], source.header.get_xyzt_units()[1]
+        )
 
     return resampled_img
