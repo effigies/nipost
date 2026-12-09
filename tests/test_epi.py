@@ -5,7 +5,7 @@ import pytest
 from nibabel.spatialimages import SpatialImage
 
 import nipost.epi
-from nipost.epi import ensure_positive_cosines, get_pe_info, get_trt, prepare_epi
+from nipost.epi import ensure_positive_cosines, get_pe_info, get_trt
 
 PRS_AFFINE = np.array([[0.0, 2, 0, 0], [-2, 0, 0, 0], [0, 0, 2, 0], [0, 0, 0, 1]])
 
@@ -44,34 +44,6 @@ def test_get_trt_fallback():
 def test_get_trt_unknown_raises():
     with pytest.raises(ValueError):
         get_trt({})
-
-
-def test_prepare_epi():
-    img = _img(PRS_AFFINE)
-    metadata = {'PhaseEncodingDirection': 'j', 'TotalReadoutTime': 0.003}
-
-    assert nb.aff2axcodes(img.affine) == ('P', 'R', 'S')
-
-    reoriented_img, pe_info = prepare_epi(img, metadata)
-
-    assert nb.aff2axcodes(reoriented_img.affine) == ('A', 'R', 'S')
-    # PE direction is L->R, so positive TRT
-    assert pe_info == [(1, 0.003)] * 4
-
-    metadata = {'PhaseEncodingDirection': 'j-', 'TotalReadoutTime': 0.003}
-    _, pe_info = prepare_epi(img, metadata)
-    # PE direction is R->L, so negative TRT
-    assert pe_info == [(1, -0.003)] * 4
-
-    metadata = {'PhaseEncodingDirection': 'i', 'TotalReadoutTime': 0.003}
-    _, pe_info = prepare_epi(img, metadata)
-    # PE direction is A->P, so negative TRT
-    assert pe_info == [(0, -0.003)] * 4
-
-    metadata = {'PhaseEncodingDirection': 'i-', 'TotalReadoutTime': 0.003}
-    _, pe_info = prepare_epi(img, metadata)
-    # PE direction is P->A, so positive TRT
-    assert pe_info == [(0, 0.003)] * 4
 
 
 @pytest.mark.parametrize(

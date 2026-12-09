@@ -7,7 +7,7 @@ from numpy.testing import assert_allclose
 from scipy.ndimage import gaussian_filter
 from scipy.spatial.transform import Rotation
 
-from nipost import prepare_epi, reconstruct_fieldmap, reconstruct_gradient, resample_image
+from nipost import get_pe_info, reconstruct_fieldmap, reconstruct_gradient, resample_image
 from tests.test_fieldmap_reconstruct import ramp_coefficients, rot_z
 
 _fmap2epi = rot_z(-0.1)
@@ -27,13 +27,10 @@ def smooth_coefficients() -> list[SpatialImage]:
 
 
 def epi(affine, shape, code='j', frames=2):
-    """A constant series through prepare_epi, TotalReadoutTime 0.05.
-
-    prepare_epi needs 4-D input: for a 3-D source, use ``bold.slicer[..., 0]`` and
-    ``pe_info[:1]``.
-    """
+    """A constant series, TotalReadoutTime 0.05, with its pe_info."""
     img = nb.Nifti1Image(np.ones((*shape, frames), dtype='f4'), affine)
-    return prepare_epi(img, {'PhaseEncodingDirection': code, 'TotalReadoutTime': 0.05})
+    meta = {'PhaseEncodingDirection': code, 'TotalReadoutTime': 0.05}
+    return img, get_pe_info(meta, img)
 
 
 def frame_jacobians(bold, pe_info, coefficients, fmap2epi, motion=None):
