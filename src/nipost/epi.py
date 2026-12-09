@@ -179,7 +179,13 @@ def get_pe_info(
     >>> get_pe_info({'PhaseEncodingDirection': 'j-', 'TotalReadoutTime': 0.05}, img)
     [(1, -0.05), (1, -0.05)]
     """
-    raise NotImplementedError
+    pe_dir = metadata.get('PhaseEncodingDirection')
+    if pe_dir is None:
+        raise ValueError('PhaseEncodingDirection is required')
+    trt = get_trt(metadata, img)
+    if pe_dir.endswith('-'):
+        trt = -trt
+    return [('ijk'.index(pe_dir[0]), trt)] * (img.shape[3] if img.ndim == 4 else 1)
 
 
 def prepare_epi(
