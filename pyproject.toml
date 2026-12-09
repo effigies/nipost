@@ -44,6 +44,9 @@ types = [
 [tool.hatch.version]
 source = "vcs"
 
+[tool.hatch.build.hooks.vcs]
+version-file = "src/nipost/_version.py"
+
 [tool.hatch.build.targets.sdist]
 exclude = [
   ".git_archival.txt",  # No longer needed in sdist

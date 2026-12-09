@@ -1,3 +1,5 @@
+from importlib.metadata import version
+
 import nipost
 
 
@@ -13,4 +15,6 @@ def test_public_symbols_exposed():
     ):
         assert hasattr(nipost, name), name
 
-    assert isinstance(nipost.__version__, str)
+
+def test_version_matches_distribution():
+    assert nipost.__version__ == version('nipost')
