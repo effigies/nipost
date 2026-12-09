@@ -70,6 +70,7 @@ def test_demo_reproduces_checksum() -> None:
     They also include the per-frame Jacobian modulation, which the demo does not apply.
     """
     from bids import BIDSLayout
+    from nibabel import Nifti1Image
     from nibabel.spatialimages import SpatialImage
     from nilearn import image as nli
     from templateflow import TemplateFlowClient
@@ -144,7 +145,7 @@ def test_demo_reproduces_checksum() -> None:
 
     coeff_files = fmaps['fieldmaps'][fmapid]['coeffs']
 
-    MNI_full = load_api(MNI_file, SpatialImage)
+    MNI_full = load_api(MNI_file, Nifti1Image)
     # If the target data/metadata doesn't match, we can't validate the final result
     assert sha256(MNI_full.to_bytes()).hexdigest()[:8] == '5769f4e8'
 

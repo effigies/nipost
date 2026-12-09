@@ -677,7 +677,7 @@ def test_int_typed_entities_accept_strings(empty_root):
     for run in ('00', '01', '02', '03'):
         _write(func / f'sub-01_task-rest_run-{run}_desc-preproc_bold.nii.gz')
 
-    for run in (
+    declared: list[list[str | int]] = [
         ['1', '2'],
         ['01', '02'],
         [1, 2],
@@ -686,7 +686,8 @@ def test_int_typed_entities_accept_strings(empty_root):
         # Check falsy values
         ['0', '1'],
         [0, 1],
-    ):
+    ]
+    for runs in declared:
         spec = {
             'bolds': Group(
                 queries={
@@ -696,7 +697,7 @@ def test_int_typed_entities_accept_strings(empty_root):
                                 'datatype': 'func',
                                 'suffix': 'bold',
                                 'desc': 'preproc',
-                                'run': run,
+                                'run': runs,
                             }
                         ],
                         multi=Ordered(order='run'),
@@ -710,7 +711,7 @@ def test_int_typed_entities_accept_strings(empty_root):
         assert len(out['bolds']['runs']) == 2
 
         # Order is respected for ints and strs
-        for i, run_idx in enumerate(run):
+        for i, run_idx in enumerate(runs):
             assert f'{int(run_idx):02d}' in out['bolds']['runs'][i]
 
     # Non-coercible values are left as-is, and just miss
