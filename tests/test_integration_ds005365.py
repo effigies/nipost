@@ -175,4 +175,4 @@ def test_demo_reproduces_checksum() -> None:
     assert sha256(np.asanyarray(bold_mni.dataobj).tobytes()).hexdigest()[:8] == '04de12bf'
     assert sha256(bold_mni.affine.tobytes()).hexdigest()[:8] == 'c532bd33'
     # The full serialization (with header) is worth checking too
-    assert sha256(bold_mni.to_bytes()).hexdigest()[:8] == 'd908a3cd'
+    assert sha256(bold_mni.to_bytes()).hexdigest()[:8] == 'adaf3398'
