@@ -18,7 +18,8 @@ def test_ensure_positive_cosines_flips_negative_axes():
     # LAS-ish affine: negative i cosine
     affine = np.diag([-2.0, 2.0, 2.0, 1.0])
     img = _img(affine)
-    reoriented, axcodes = ensure_positive_cosines(img)
+    with pytest.warns(DeprecationWarning, match='get_pe_info'):
+        reoriented, axcodes = ensure_positive_cosines(img)
     ornt = nb.io_orientation(reoriented.affine)
     assert np.all(ornt[:, 1] == 1)  # all positive cosines
     assert axcodes == nb.orientations.aff2axcodes(affine)
