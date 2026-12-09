@@ -2,16 +2,12 @@
 
 from __future__ import annotations
 
-import asyncio
-import os
-from functools import partial
+from concurrent.futures import ThreadPoolExecutor
 
 import nibabel as nb
 import nitransforms as nt
 import numpy as np
 from scipy import ndimage as ndi
-
-from nipost._async import worker
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -151,165 +147,6 @@ def resample_vol(
     return result
 
 
-async def resample_series_async(
-    data: np.ndarray,
-    coordinates: np.ndarray,
-    pe_info: list[tuple[int, float]],
-    fieldmap_gradient: np.ndarray | Literal['estimate'] | None,
-    hmc_xfms: list[np.ndarray] | None,
-    fmap_hz: np.ndarray,
-    output_dtype: np.dtype | str | None = None,
-    order: InterpolationOrder = 3,
-    mode: InterpolationMode = 'grid-constant',
-    cval: float = 0.0,
-    prefilter: bool = True,
-    max_concurrent: int = min(os.cpu_count(), 12),  # type: ignore[type-var,assignment]
-    *,
-    fmap_space: FieldmapSpace = 'target',
-) -> np.ndarray:
-    """Resample a 4D time series at specified coordinates
-
-    This function implements simultaneous head-motion correction and
-    susceptibility-distortion correction. It accepts coordinates in
-    the source voxel space. It is the responsibility of the caller to
-    transform coordinates from any other target space.
-
-    Parameters
-    ----------
-    data
-        The data array to resample
-    coordinates
-        The first-approximation voxel coordinates to sample from ``data``.
-        The first dimension should have length 3.
-        The further dimensions determine the shape of the target array.
-    pe_info
-        A list of readout vectors in the form of (axis, signed-readout-time)
-        ``(1, -0.04)`` becomes ``[0, -0.04, 0]``, which indicates that a
-        +1 Hz deflection in the field shifts 0.04 voxels toward the start
-        of the data array in the second dimension.
-        One per volume of ``data``.
-    fieldmap_gradient
-        For ``fmap_space='target'``, the gradient of the fieldmap with respect to the
-        source voxel index, in Hz per voxel, with shape ``(*fmap_hz.shape, 3)``. For
-        ``fmap_space='source'``, ``'estimate'``, to estimate the gradient of each
-        volume's field. If given, each volume is multiplied by its own Jacobian; see
-        :func:`resample_vol`.
-    hmc_xfm
-        A sequence of affine transformations accounting for head motion from
-        the individual volume into the BOLD reference space.
-        These affines must be in VOX2VOX form.
-    fmap_hz
-        The fieldmap, in Hz. For ``fmap_space='target'``, one field sampled at
-        ``coordinates``, applied to every volume. For ``fmap_space='source'``, one field
-        per volume of ``data``, on the voxel grid of ``data``, with the volumes along the
-        last axis; see :func:`resample_vol`.
-    output_dtype
-        The dtype of the output array (default: the dtype of ``data``).
-    order
-        Order of interpolation (default: 3 = cubic)
-    mode
-        How ``data`` is extended beyond its boundaries. See
-        :func:`scipy.ndimage.map_coordinates` for more details.
-    cval
-        Value to fill past edges of ``data`` if ``mode`` is ``'constant'``.
-    prefilter
-        Determines if ``data`` is pre-filtered before interpolation.
-    max_concurrent
-        Maximum number of volumes to resample concurrently
-    fmap_space
-        Space of ``fmap_hz`` and ``fieldmap_gradient``, ``'target'`` or ``'source'``;
-        see :func:`resample_vol`.
-
-    Returns
-    -------
-    resampled_array
-        The resampled array, with shape ``coordinates.shape[1:] + (N,)``,
-        where N is the number of volumes in ``data``.
-    """
-    output = np.dtype(output_dtype) if output_dtype is not None else data.dtype
-    n_volumes = data.shape[-1] if data.ndim == 4 else 1
-
-    if fmap_space not in ('target', 'source'):
-        raise ValueError(f"Unknown fieldmap space {fmap_space!r}; expected 'target' or 'source'.")
-    msg = f'Expected {n_volumes} {{}}, one per volume; got {{}}.'
-    if len(pe_info) != n_volumes:
-        raise ValueError(msg.format('pe_info entries', len(pe_info)))
-    if hmc_xfms and len(hmc_xfms) != n_volumes:
-        raise ValueError(msg.format('head-motion transforms', len(hmc_xfms)))
-    if not np.isfinite(fmap_hz).all():
-        raise ValueError('The fieldmap must be finite.')
-
-    estimate = isinstance(fieldmap_gradient, str)
-    if estimate and fieldmap_gradient != 'estimate':
-        raise ValueError(f"Unknown fieldmap_gradient {fieldmap_gradient!r}; expected 'estimate'.")
-    if fmap_space == 'source':
-        if fmap_hz.shape != (*data.shape[:3], n_volumes):
-            raise ValueError(
-                f'A source-space fieldmap must have shape {(*data.shape[:3], n_volumes)}: '
-                f'the grid of the data, with one volume per data volume; got {fmap_hz.shape}.'
-            )
-        if fieldmap_gradient is not None and not estimate:
-            raise ValueError("A source-space fieldmap takes fieldmap_gradient='estimate' or None.")
-        fmap_vols = list(np.rollaxis(fmap_hz, -1, 0))
-    else:
-        if estimate:
-            raise ValueError(
-                "fieldmap_gradient='estimate' requires a source-space fieldmap; for a "
-                'target-space fieldmap, use reconstruct_gradient.'
-            )
-        fmap_vols = [fmap_hz] * n_volumes
-
-    if data.ndim == 3:
-        return resample_vol(
-            data,
-            coordinates,
-            pe_info[0],
-            fieldmap_gradient,
-            hmc_xfms[0] if hmc_xfms else None,
-            fmap_vols[0],
-            output,
-            order,
-            mode,
-            cval,
-            prefilter,
-            fmap_space=fmap_space,
-        )
-
-    semaphore = asyncio.Semaphore(max_concurrent)
-
-    # Order F ensures individual volumes are contiguous in memory
-    # Also matches NIfTI, making final save more efficient
-    out_array = np.zeros(coordinates.shape[1:] + data.shape[-1:], dtype=output, order='F')
-
-    tasks = [
-        asyncio.create_task(
-            worker(
-                partial(
-                    resample_vol,
-                    data=volume,
-                    coordinates=coordinates,
-                    pe_info=pe_info[volid],
-                    fieldmap_gradient=fieldmap_gradient,
-                    hmc_xfm=hmc_xfms[volid] if hmc_xfms else None,
-                    fmap_hz=fmap_vols[volid],
-                    output=out_array[..., volid],
-                    order=order,
-                    mode=mode,
-                    cval=cval,
-                    prefilter=prefilter,
-                    fmap_space=fmap_space,
-                ),
-                semaphore,
-            )
-        )
-        for volid, volume in enumerate(np.rollaxis(data, -1, 0))
-    ]
-
-    await asyncio.gather(*tasks)
-
-    return out_array
-
-
 def resample_series(
     data: np.ndarray,
     coordinates: np.ndarray,
@@ -385,23 +222,82 @@ def resample_series(
         The resampled array, with shape ``coordinates.shape[1:] + (N,)``,
         where N is the number of volumes in ``data``.
     """
-    return asyncio.run(
-        resample_series_async(
-            data=data,
-            coordinates=coordinates,
-            pe_info=pe_info,
-            fieldmap_gradient=fieldmap_gradient,
-            hmc_xfms=hmc_xfms,
-            fmap_hz=fmap_hz,
-            output_dtype=output_dtype,
-            order=order,
-            mode=mode,
-            cval=cval,
-            prefilter=prefilter,
-            max_concurrent=nthreads,
+    output = np.dtype(output_dtype) if output_dtype is not None else data.dtype
+    n_volumes = data.shape[-1] if data.ndim == 4 else 1
+
+    if fmap_space not in ('target', 'source'):
+        raise ValueError(f"Unknown fieldmap space {fmap_space!r}; expected 'target' or 'source'.")
+    msg = f'Expected {n_volumes} {{}}, one per volume; got {{}}.'
+    if len(pe_info) != n_volumes:
+        raise ValueError(msg.format('pe_info entries', len(pe_info)))
+    if hmc_xfms and len(hmc_xfms) != n_volumes:
+        raise ValueError(msg.format('head-motion transforms', len(hmc_xfms)))
+    if not np.isfinite(fmap_hz).all():
+        raise ValueError('The fieldmap must be finite.')
+
+    estimate = isinstance(fieldmap_gradient, str)
+    if estimate and fieldmap_gradient != 'estimate':
+        raise ValueError(f"Unknown fieldmap_gradient {fieldmap_gradient!r}; expected 'estimate'.")
+    if fmap_space == 'source':
+        if fmap_hz.shape != (*data.shape[:3], n_volumes):
+            raise ValueError(
+                f'A source-space fieldmap must have shape {(*data.shape[:3], n_volumes)}: '
+                f'the grid of the data, with one volume per data volume; got {fmap_hz.shape}.'
+            )
+        if fieldmap_gradient is not None and not estimate:
+            raise ValueError("A source-space fieldmap takes fieldmap_gradient='estimate' or None.")
+        fmap_vols = list(np.rollaxis(fmap_hz, -1, 0))
+    else:
+        if estimate:
+            raise ValueError(
+                "fieldmap_gradient='estimate' requires a source-space fieldmap; for a "
+                'target-space fieldmap, use reconstruct_gradient.'
+            )
+        fmap_vols = [fmap_hz] * n_volumes
+
+    if data.ndim == 3:
+        return resample_vol(
+            data,
+            coordinates,
+            pe_info[0],
+            fieldmap_gradient,
+            hmc_xfms[0] if hmc_xfms else None,
+            fmap_vols[0],
+            output,
+            order,
+            mode,
+            cval,
+            prefilter,
             fmap_space=fmap_space,
         )
-    )
+
+    # Order F ensures individual volumes are contiguous in memory
+    # Also matches NIfTI, making final save more efficient
+    out_array = np.zeros(coordinates.shape[1:] + data.shape[-1:], dtype=output, order='F')
+
+    with ThreadPoolExecutor(max_workers=nthreads) as executor:
+        jobs = [
+            executor.submit(
+                resample_vol,
+                data=volume,
+                coordinates=coordinates,
+                pe_info=pe_info[volid],
+                fieldmap_gradient=fieldmap_gradient,
+                hmc_xfm=hmc_xfms[volid] if hmc_xfms else None,
+                fmap_hz=fmap_vols[volid],
+                output=out_array[..., volid],
+                order=order,
+                mode=mode,
+                cval=cval,
+                prefilter=prefilter,
+                fmap_space=fmap_space,
+            )
+            for volid, volume in enumerate(np.rollaxis(data, -1, 0))
+        ]
+    for job in jobs:
+        job.result()  # Re-raise any exception from the workers
+
+    return out_array
 
 
 def resample_image[T: SpatialImage](
@@ -509,7 +405,7 @@ def resample_image[T: SpatialImage](
                 nb.io_orientation(fieldmap.affine), nb.io_orientation(source.affine)
             )
         )
-        # Shapes are checked by resample_series_async
+        # Shapes are checked by resample_series
         if not np.allclose(fieldmap.affine, source.affine, atol=1e-4):
             raise ValueError(
                 "A fieldmap with fieldmap_space='source' must be on the voxel grid of "
