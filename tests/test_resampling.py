@@ -1,6 +1,7 @@
 import nibabel as nb
 import nitransforms as nt
 import numpy as np
+import pytest
 
 from nipost.resampling import resample_image, resample_series, resample_vol
 
@@ -61,3 +62,56 @@ def test_resample_image_identity_to_same_grid(ramp_volume):
     )
     assert out.shape == series.shape
     assert np.allclose(np.asanyarray(out.dataobj), series, atol=1e-4)
+
+
+def test_resample_image_header_describes_the_series(ramp_volume):
+    """Geometry comes from the target; timing from the source; nothing else from either."""
+    vol = np.asanyarray(ramp_volume.dataobj)
+    source = nb.Nifti1Image(np.stack([vol, vol], axis=-1), np.eye(4))
+    source.header.set_xyzt_units('mm', 'sec')
+    source.header.set_zooms((1, 1, 1, 2.0))
+    # A brain mask in template space, as fMRIPrep passes for MNI outputs
+    target = nb.Nifti1Image(np.ones((5, 5, 5), dtype='u1'), np.eye(4))
+    target.header.set_xyzt_units('mm')
+    target.header.set_intent('label')
+    target.header['cal_max'] = 1
+    target.header['descrip'] = b'brain mask'
+    target.set_sform(np.eye(4), code='mni')
+    target.set_qform(np.eye(4), code='mni')
+
+    out = resample_image(
+        source=source,
+        target=target,
+        transforms=nt.Affine(),
+        fieldmap=None,
+        pe_info=None,
+        order=1,
+    )
+
+    assert out.header.get_intent()[0] == 'none'
+    assert out.header['cal_max'] == 0
+    assert out.header['descrip'] == b''
+    assert out.header.get_xyzt_units() == ('mm', 'sec')
+    assert out.header.get_zooms() == (1, 1, 1, 2.0)
+    assert out.header.get_sform(coded=True)[1] == 4
+    assert out.header.get_qform(coded=True)[1] == 4
+
+
+@pytest.mark.parametrize(('output_dtype', 'expected'), [('f4', 'f4'), ('f8', 'f8'), (None, 'f4')])
+@pytest.mark.parametrize('n_volumes', [None, 2])
+def test_resample_image_output_dtype(ramp_volume, output_dtype, expected, n_volumes):
+    vol = np.asanyarray(ramp_volume.dataobj)
+    data = vol if n_volumes is None else np.stack([vol] * n_volumes, axis=-1)
+
+    out = resample_image(
+        source=nb.Nifti1Image(data, np.eye(4)),
+        target=ramp_volume,
+        transforms=nt.Affine(),
+        fieldmap=None,
+        pe_info=None,
+        output_dtype=output_dtype,
+        order=1,
+    )
+
+    assert np.asanyarray(out.dataobj).dtype == expected
+    assert out.get_data_dtype() == expected
