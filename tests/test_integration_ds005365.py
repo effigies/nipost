@@ -146,8 +146,12 @@ def test_demo_reproduces_checksum() -> None:
     coeff_files = fmaps['fieldmaps'][fmapid]['coeffs']
 
     MNI_full = load_api(MNI_file, Nifti1Image)
-    # If the target data/metadata doesn't match, we can't validate the final result
-    assert sha256(MNI_full.to_bytes()).hexdigest()[:8] == '5769f4e8'
+    # If the target data/metadata doesn't match, we can't validate the final result.
+    # TemplateFlow has hosted two versions of this mask
+    assert sha256(MNI_full.to_bytes()).hexdigest()[:8] in (
+        '623a16ad',  # Re-stored as uint8 on 2026-12-12
+        '5769f4e8',  # Original, can drop after caches expire
+    )
 
     bold = load_api(bold_file, SpatialImage)
     pe_info = get_pe_info(bold_file.get_metadata(), bold)
