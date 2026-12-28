@@ -67,6 +67,9 @@ jobs:
           - { env: min-integration, os: ubuntu-latest }
           # Static type checks
           - { env: typecheck, os: ubuntu-latest }
+        exclude:
+          - os: ${{ github.ref != 'refs/heads/main' && 'macos-latest' || 'none' }}
+          - os: ${{ github.ref != 'refs/heads/main' && 'macos-15-intel' || 'none' }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
