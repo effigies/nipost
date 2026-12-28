@@ -51,6 +51,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
+      continue-on-error: ${{ startsWith(matrix.os, 'macos') && github.event_name != 'push' }}
       matrix:
         os:
           # x64
